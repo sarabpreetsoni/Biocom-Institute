@@ -62,10 +62,13 @@ CREATE POLICY "Students read own profile, admins read all"
     USING (auth.uid() = id OR public.is_admin());
 
 CREATE POLICY "Students can insert own profile"
-    ON public.students FOR INSERT WITH CHECK (auth.uid() = id);
+    ON public.students FOR INSERT TO authenticated
+    WITH CHECK (auth.uid() = id AND lower(email) = lower(auth.jwt() ->> 'email'));
 
 CREATE POLICY "Students can update own profile"
-    ON public.students FOR UPDATE USING (auth.uid() = id);
+    ON public.students FOR UPDATE TO authenticated
+    USING (auth.uid() = id)
+    WITH CHECK (auth.uid() = id AND lower(email) = lower(auth.jwt() ->> 'email'));
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
