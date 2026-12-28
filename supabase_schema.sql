@@ -6,6 +6,31 @@
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
+-- 0. ADMINS
+-- ─────────────────────────────────────────────────────────────────────────────
+-- To add an admin: create the user in Supabase (Authentication > Users > Add user),
+-- then run this once in the SQL Editor with their email. Do not commit the email.
+--   INSERT INTO public.admins (user_id)
+--   SELECT id FROM auth.users WHERE email = 'YOUR_ADMIN_EMAIL';
+
+CREATE TABLE IF NOT EXISTS public.admins (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE
+);
+
+-- No policies on purpose: only the SQL Editor and is_admin() can read this table.
+ALTER TABLE public.admins ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.admins FROM anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$ SELECT EXISTS (SELECT 1 FROM public.admins WHERE user_id = auth.uid()) $$;
+
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
+
+
+-- ─────────────────────────────────────────────────────────────────────────────
 -- 1. STUDENTS TABLE
 -- ─────────────────────────────────────────────────────────────────────────────
 
@@ -25,14 +50,16 @@ ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 -- Drop existing policies before recreating
 DROP POLICY IF EXISTS "Students can read own profile"    ON public.students;
 DROP POLICY IF EXISTS "Allow anon read all students"     ON public.students;
+DROP POLICY IF EXISTS "Students read own profile, admins read all" ON public.students;
 DROP POLICY IF EXISTS "Allow public read students"       ON public.students;
 DROP POLICY IF EXISTS "Students can insert own profile"  ON public.students;
 DROP POLICY IF EXISTS "Allow public insert students"     ON public.students;
 DROP POLICY IF EXISTS "Students can update own profile"  ON public.students;
 
 -- Re-create policies
-CREATE POLICY "Allow anon read all students"
-    ON public.students FOR SELECT USING (true);
+CREATE POLICY "Students read own profile, admins read all"
+    ON public.students FOR SELECT TO authenticated
+    USING (auth.uid() = id OR public.is_admin());
 
 CREATE POLICY "Students can insert own profile"
     ON public.students FOR INSERT WITH CHECK (auth.uid() = id);
@@ -64,15 +91,17 @@ DROP POLICY IF EXISTS "Allow public insert assignments"          ON public.assig
 DROP POLICY IF EXISTS "Allow insert assignments"                 ON public.assignments;
 DROP POLICY IF EXISTS "Allow public delete assignments"          ON public.assignments;
 DROP POLICY IF EXISTS "Allow delete assignments"                 ON public.assignments;
+DROP POLICY IF EXISTS "Admins can insert assignments"            ON public.assignments;
+DROP POLICY IF EXISTS "Admins can delete assignments"            ON public.assignments;
 
 CREATE POLICY "Allow read assignments"
     ON public.assignments FOR SELECT USING (true);
 
-CREATE POLICY "Allow insert assignments"
-    ON public.assignments FOR INSERT WITH CHECK (true);
+CREATE POLICY "Admins can insert assignments"
+    ON public.assignments FOR INSERT TO authenticated WITH CHECK (public.is_admin());
 
-CREATE POLICY "Allow delete assignments"
-    ON public.assignments FOR DELETE USING (true);
+CREATE POLICY "Admins can delete assignments"
+    ON public.assignments FOR DELETE TO authenticated USING (public.is_admin());
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -89,15 +118,17 @@ DROP POLICY IF EXISTS "Allow public upload assignment files" ON storage.objects;
 DROP POLICY IF EXISTS "Allow upload assignment files"        ON storage.objects;
 DROP POLICY IF EXISTS "Allow public delete assignment files" ON storage.objects;
 DROP POLICY IF EXISTS "Allow delete assignment files"        ON storage.objects;
+DROP POLICY IF EXISTS "Admins can upload assignment files"   ON storage.objects;
+DROP POLICY IF EXISTS "Admins can delete assignment files"   ON storage.objects;
 
 CREATE POLICY "Allow public read assignment files"
     ON storage.objects FOR SELECT
     USING (bucket_id = 'assignments');
 
-CREATE POLICY "Allow upload assignment files"
-    ON storage.objects FOR INSERT
-    WITH CHECK (bucket_id = 'assignments');
+CREATE POLICY "Admins can upload assignment files"
+    ON storage.objects FOR INSERT TO authenticated
+    WITH CHECK (bucket_id = 'assignments' AND public.is_admin());
 
-CREATE POLICY "Allow delete assignment files"
-    ON storage.objects FOR DELETE
-    USING (bucket_id = 'assignments');
+CREATE POLICY "Admins can delete assignment files"
+    ON storage.objects FOR DELETE TO authenticated
+    USING (bucket_id = 'assignments' AND public.is_admin());
