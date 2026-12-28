@@ -193,6 +193,33 @@ export const dataService = {
     return { student: existing, error: null };
   },
 
+  // ── Auth: Admin ──────────────────────────────────────────────────────────────
+  // The is_admin() database function decides; see supabase_schema.sql.
+  async isAdmin(): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return false;
+      const { data, error } = await supabase.rpc('is_admin');
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  },
+
+  async signInAdmin(email: string, password: string): Promise<{ error: string | null }> {
+    if (!supabase) return { error: 'Admin sign-in is unavailable: Supabase is not configured.' };
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return { error: error.message };
+      if (await this.isAdmin()) return { error: null };
+      await supabase.auth.signOut();
+      return { error: 'This account does not have admin access.' };
+    } catch (err: any) {
+      return { error: err.message ?? 'Unexpected error during sign in.' };
+    }
+  },
+
   // ── Auth: Sign Out ───────────────────────────────────────────────────────────
   async signOut(): Promise<void> {
     if (isSupabaseConfigured && supabase) {
@@ -264,57 +291,39 @@ export const dataService = {
   },
 
   async addAssignment(item: Omit<Assignment, 'id' | 'createdAt'>, file?: File | null): Promise<Assignment> {
-    let finalFileUrl = item.fileUrl || '';
+    if (isSupabaseConfigured && supabase) {
+      let fileUrl = item.fileUrl || '';
 
-    if (isSupabaseConfigured && supabase && file) {
-      try {
+      if (file) {
         const fileExt = file.name.split('.').pop();
         const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
         const { error: uploadError } = await supabase.storage.from('assignments').upload(fileName, file);
-
-        if (!uploadError) {
-          const { data } = supabase.storage.from('assignments').getPublicUrl(fileName);
-          finalFileUrl = data.publicUrl;
-        } else {
-          console.warn('Supabase storage upload error:', uploadError.message);
-        }
-      } catch (uploadErr) {
-        console.error('Storage upload exception:', uploadErr);
+        if (uploadError) throw new Error(uploadError.message);
+        fileUrl = supabase.storage.from('assignments').getPublicUrl(fileName).data.publicUrl;
       }
-    }
 
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('assignments')
-          .insert([{ title: item.title, description: item.description, subject_id: item.subjectId, file_url: finalFileUrl, file_name: item.fileName }])
-          .select()
-          .single();
+      const { data, error } = await supabase
+        .from('assignments')
+        .insert([{ title: item.title, description: item.description, subject_id: item.subjectId, file_url: fileUrl, file_name: item.fileName }])
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
 
-        if (!error && data) {
-          return { id: data.id, title: data.title, description: data.description, subjectId: data.subject_id, fileUrl: data.file_url, fileName: data.file_name, createdAt: data.created_at };
-        }
-        console.warn('Supabase insert warning, falling back to local:', error?.message);
-      } catch (err) {
-        console.error('Error inserting assignment to Supabase:', err);
-      }
+      return { id: data.id, title: data.title, description: data.description, subjectId: data.subject_id, fileUrl: data.file_url, fileName: data.file_name, createdAt: data.created_at };
     }
 
     const list = getLocalAssignments();
-    const newAssignment: Assignment = { ...item, fileUrl: finalFileUrl || item.fileUrl, id: 'assign-' + Date.now(), createdAt: new Date().toISOString() };
+    const newAssignment: Assignment = { ...item, id: 'assign-' + Date.now(), createdAt: new Date().toISOString() };
     localStorage.setItem('biocom_assignments', JSON.stringify([newAssignment, ...list]));
     return newAssignment;
   },
 
   async deleteAssignment(id: string): Promise<void> {
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { error } = await supabase.from('assignments').delete().eq('id', id);
-        if (!error) return;
-        console.warn('Supabase delete warning:', error.message);
-      } catch (err) {
-        console.error('Error deleting assignment in Supabase:', err);
-      }
+    if (isSupabaseConfigured && supabase && !id.startsWith('assign-')) {
+      const { data, error } = await supabase.from('assignments').delete().eq('id', id).select('id');
+      if (error) throw new Error(error.message);
+      if (!data?.length) throw new Error('Nothing was deleted. Check that you are signed in as an admin.');
+      return;
     }
     const list = getLocalAssignments();
     localStorage.setItem('biocom_assignments', JSON.stringify(list.filter(a => a.id !== id)));
