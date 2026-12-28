@@ -1,43 +1,36 @@
 import React, { useState } from 'react';
+import { dataService } from '../services/dataService';
 import { ShieldCheck, Eye, EyeOff, Lock, AlertTriangle } from 'lucide-react';
 
 interface AdminLoginProps {
   onSuccess: () => void;
 }
 
-// The admin password is stored in the environment variable VITE_ADMIN_PASSWORD.
-// It is never exposed in the public UI or the student-facing routes.
-const ADMIN_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD || 'biocom-admin-2024';
+// Admins sign in with a Supabase account listed in the public.admins table.
+// The database enforces the same rule, so no password is ever shipped in this code.
 
 export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess }) => {
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [attempts, setAttempts] = useState(0);
-  const [isLocked, setIsLocked] = useState(false);
 
-  const MAX_ATTEMPTS = 5;
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
-    if (isLocked) return;
+    setIsSubmitting(true);
+    setError('');
+    const { error: signInError } = await dataService.signInAdmin(email.trim(), password);
+    setIsSubmitting(false);
+    setPassword('');
 
-    if (password === ADMIN_PASSWORD) {
-      setError('');
-      onSuccess();
-    } else {
-      const newAttempts = attempts + 1;
-      setAttempts(newAttempts);
-      setPassword('');
-
-      if (newAttempts >= MAX_ATTEMPTS) {
-        setIsLocked(true);
-        setError(`Too many failed attempts. Access locked. Please restart the app.`);
-      } else {
-        setError(`Incorrect password. ${MAX_ATTEMPTS - newAttempts} attempt(s) remaining.`);
-      }
+    if (signInError) {
+      setError(signInError);
+      return;
     }
+    onSuccess();
   };
 
   return (
@@ -78,13 +71,30 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess }) => {
             <div className="mb-6 flex items-start space-x-2.5 bg-amber-950/40 border border-amber-800/40 rounded-lg px-3.5 py-3">
               <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
               <p className="text-xs text-amber-400/90 leading-relaxed">
-                This area is <strong>restricted</strong>. Unauthorized access attempts
-                are logged. If you are a student, please go back to the Student Portal.
+                This area is <strong>restricted</strong> to administrators. If you are a student, please go back to the Student Portal.
               </p>
             </div>
 
             {/* Form */}
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="admin-email"
+                  className="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider"
+                >
+                  Admin Email
+                </label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your email"
+                  disabled={isSubmitting}
+                  autoComplete="username"
+                  className="w-full bg-slate-800/80 border border-slate-700 text-white placeholder-slate-600 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-600/60 focus:border-red-600/60 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                />
+              </div>
               <div>
                 <label
                   htmlFor="admin-password"
@@ -101,8 +111,8 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess }) => {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter admin password"
-                    disabled={isLocked}
+                    placeholder="Enter your password"
+                    disabled={isSubmitting}
                     autoComplete="current-password"
                     className="w-full bg-slate-800/80 border border-slate-700 text-white placeholder-slate-600 rounded-xl pl-10 pr-10 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-600/60 focus:border-red-600/60 transition disabled:opacity-50 disabled:cursor-not-allowed"
                   />
@@ -128,10 +138,10 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess }) => {
 
               <button
                 type="submit"
-                disabled={isLocked || !password}
+                disabled={isSubmitting || !email || !password}
                 className="w-full bg-red-700 hover:bg-red-600 disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-xl text-sm transition-all duration-200 shadow-lg hover:shadow-red-900/50 focus:outline-none focus:ring-2 focus:ring-red-600/60 focus:ring-offset-2 focus:ring-offset-slate-900"
               >
-                {isLocked ? '🔒 Access Locked' : 'Enter Dashboard'}
+                {isSubmitting ? 'Signing in…' : 'Enter Dashboard'}
               </button>
             </form>
 

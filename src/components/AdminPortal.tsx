@@ -96,9 +96,13 @@ export const AdminPortal: React.FC = () => {
 
   const handleDeleteAssignment = async (id: string) => {
     if (!window.confirm('Are you sure you want to delete this assignment?')) return;
-    await dataService.deleteAssignment(id);
-    await refreshData();
-    showNotification('Assignment removed.', 'success');
+    try {
+      await dataService.deleteAssignment(id);
+      await refreshData();
+      showNotification('Assignment removed.', 'success');
+    } catch (err: any) {
+      showNotification('Failed to remove assignment: ' + err.message, 'error');
+    }
   };
 
   return (

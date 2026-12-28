@@ -1,22 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { AdminLogin } from './AdminLogin';
 import { AdminPortal } from './AdminPortal';
-
-const SESSION_KEY = 'biocom_admin_auth';
+import { dataService } from '../services/dataService';
 
 export const AdminPage: React.FC = () => {
-  // Persist admin session in sessionStorage (clears when tab/browser closes)
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem(SESSION_KEY) === 'true';
-  });
+  // null = still checking the saved session
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
-  const handleLoginSuccess = () => {
-    sessionStorage.setItem(SESSION_KEY, 'true');
-    setIsAuthenticated(true);
-  };
+  useEffect(() => {
+    let active = true;
+    dataService.isAdmin().then((ok) => {
+      if (active) setIsAuthenticated(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem(SESSION_KEY);
+  const handleLogout = async () => {
+    await dataService.signOut();
     setIsAuthenticated(false);
   };
 
@@ -28,8 +30,16 @@ export const AdminPage: React.FC = () => {
     };
   }, []);
 
+  if (isAuthenticated === null) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-sm text-slate-400">
+        Checking access…
+      </div>
+    );
+  }
+
   if (!isAuthenticated) {
-    return <AdminLogin onSuccess={handleLoginSuccess} />;
+    return <AdminLogin onSuccess={() => setIsAuthenticated(true)} />;
   }
 
   return <AdminPortal />;
